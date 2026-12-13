@@ -1,0 +1,450 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>火星殖民管理 Mars Colony — 資源生存模擬</title>
+<style>
+:root{--bg:#1a0f0a;--card:#2b1a12;--card2:#211309;--ink:#fde8d7;--mut:#c9a68a;--acc:#fb923c;--red:#f87171;--grn:#4ade80;--amb:#fbbf24;--blu:#38bdf8}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;background:linear-gradient(180deg,#2a1208,var(--bg) 320px);color:var(--ink);line-height:1.55}
+header{padding:20px 16px 8px;max-width:1080px;margin:auto}h1{margin:0;font-size:1.7rem}h2{font-size:1.1rem;margin:.2em 0 .6em}h3{font-size:1rem;margin:.4em 0}
+.sub{color:var(--mut)}.wrap{max-width:1080px;margin:auto;padding:12px 16px 32px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid #57351f;border-radius:14px;padding:16px}
+.grid{display:grid;gap:14px}@media(min-width:760px){.g2{grid-template-columns:1fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:10px}
+.stat{background:var(--card2);border-radius:10px;padding:10px}.stat b{display:block;font-size:1.2rem}.stat span{color:var(--mut);font-size:.82rem}
+.meter{height:10px;background:#120a05;border-radius:5px;overflow:hidden;margin-top:6px}.meter div{height:100%}
+label{display:block;font-size:.92rem;margin:12px 0 2px}label output{float:right;color:var(--acc);font-weight:700}
+input[type=range]{width:100%;accent-color:var(--acc)}select,input[type=number]{width:100%;padding:9px;border-radius:8px;border:1px solid #7c4a26;background:#170d06;color:var(--ink)}
+button{background:var(--acc);color:#431407;border:0;border-radius:10px;padding:11px 14px;font-weight:800;cursor:pointer;font-size:.98rem}
+button.sec{background:#57351f;color:var(--ink)}button:disabled{opacity:.45;cursor:not-allowed}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row button{flex:1}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}.tabs button{padding:7px 12px;font-size:.9rem;background:#57351f;color:var(--ink)}.tabs button.on{background:var(--acc);color:#431407}
+canvas{width:100%;height:250px;background:#170d06;border-radius:10px}
+#log{max-height:260px;overflow:auto;font-size:.9rem;padding-left:20px}#log li{margin:4px 0}
+.mod{border:1px solid #57351f;border-radius:10px;padding:10px 12px;background:var(--card2)}
+.mod p{color:var(--mut);font-size:.85rem;margin:4px 0}.mod button{width:100%;padding:8px}
+.warn{border-left:4px solid var(--amb);padding:8px 12px;background:#2e2008;border-radius:0 10px 10px 0}
+.bad{color:var(--red);font-weight:800}.good{color:var(--grn)}
+footer{max-width:1080px;margin:auto;padding:0 16px 36px;color:var(--mut);font-size:.85rem}
+table{width:100%;border-collapse:collapse;font-size:.9rem}th,td{padding:6px 4px;border-bottom:1px solid #57351f;text-align:right}th:first-child,td:first-child{text-align:left}
+</style>
+</head>
+<body>
+<header>
+<h1>🔴 火星殖民管理</h1>
+<p class="sub">帶領 6 名太空人撐過 <b>1,000 個火星日（sol）</b>建立自給自足的殖民地。管理電力（太陽能＋沙塵暴）、氧氣（MOXIE 式製氧）、水（冰礦＋回收）、食物（溫室作物週期），建造模組、應付隨機事件；地球補給船約每 26 個月（760 sol）才有一班窗口。</p>
+<p class="warn">⚠️ 教育用途的簡化模擬：數值為教學示範，未依 NASA 任務參數校準。</p>
+</header>
+<div class="wrap">
+
+<section class="card">
+<h2>🚀 任務狀態 <span class="sub" id="clock"></span></h2>
+<div class="stats" id="stats"></div>
+<p id="statusLine"></p>
+<div class="row">
+<button id="adv1">▶ 推進 1 sol</button>
+<button id="adv10">⏩ 推進 10 sol</button>
+<button id="adv30">⏭️ 推進 30 sol</button>
+<button class="sec" id="repairBtn">🔧 維修故障模組（耗 1 零件）</button>
+</div>
+<div class="grid g3" style="margin-top:10px">
+<div><label for="seed">事件種子（同種子＝同事件序列）</label><input type="number" id="seed" value="42"></div>
+<div><label for="crewStart">初始太空人</label>
+<select id="crewStart"><option>4</option><option selected>6</option><option>8</option></select></div>
+<div><label>&nbsp;</label><button class="sec" id="resetBtn" style="width:100%">↺ 以此種子重新開始</button></div>
+</div>
+</section>
+
+<section class="card" id="endCard" hidden><h2 id="endTitle"></h2><div id="endBody"></div>
+<div class="row"><button class="sec" id="continueBtn">繼續沙盒遊玩</button></div></section>
+
+<div class="grid g2">
+<section class="card">
+<h2>🎛️ 系統運轉強度</h2>
+<div id="controls"></div>
+<label><input type="checkbox" id="ration"> 🍽️ 配給制（食物/水消耗 −30%，士氣與健康略降）</label>
+<label><input type="checkbox" id="shelter"> ☢️ 輻射掩蔽模式（產能 −40%，大幅降低輻射暴露）</label>
+<p class="sub">超載（150%）產量更高，但耗電大增、故障率上升。沙塵暴時太陽能可能只剩兩成——靠電池與降載撐過去。</p>
+</section>
+
+<section class="card">
+<h2>⚖️ 每 sol 資源平衡（預估）</h2>
+<div id="balance"></div>
+<p class="sub">實際結算會受電池存量、故障、事件與儲存上限影響；推進後看紀錄與走勢圖。</p>
+</section>
+</div>
+
+<section class="card">
+<h2>🏗️ 建造模組 <span class="sub" id="queueNote"></span></h2>
+<div class="grid g3" id="modules"></div>
+</section>
+
+<section class="card">
+<h2>📈 走勢圖</h2>
+<div class="tabs" id="chartTabs">
+<button data-chart="resources" class="on">氧氣／食物</button>
+<button data-chart="water">水／電力</button>
+<button data-chart="crew">健康／士氣</button>
+</div>
+<canvas id="chart" width="960" height="290"></canvas>
+<p class="sub" id="chartNote"></p>
+</section>
+
+<section class="card"><h2>📜 殖民地紀錄</h2><ul id="log"></ul></section>
+
+<section class="card">
+<h2>🧮 模型說明（簡化假設）</h2>
+<ul>
+<li><b>電力</b>：太陽能陣列產量隨火星季節（668 sol 一年）與沙塵變化；沙塵暴可砍掉約 75%。電池緩衝夜晚與風暴。</li>
+<li><b>氧氣</b>：MOXIE 式裝置電解 CO₂ 製氧，溫室光合作用輔助；每人每 sol 約耗 0.84 kg。</li>
+<li><b>水</b>：冰礦開採補充，回收系統回收約 88% 用水；溫室是耗水大戶。</li>
+<li><b>食物</b>：每座溫室作物週期 36 sol，收穫一次；燈光強度影響生長速度。</li>
+<li><b>事件</b>：沙塵暴、設備故障、太陽閃焰輻射、作物病害、冰層富集——由種子決定，可重現。</li>
+<li><b>勝負</b>：撐到 1,000 sol 獲勝；太空人全滅，或關鍵資源斷供太久被迫撤離，則失敗。</li>
+</ul>
+</section>
+</div>
+<footer>
+<p><b>免責聲明：</b>本頁為教育用途的簡化模擬（educational simulation, simplified model），所有產量、消耗與事件機率皆為教學示範的虛構/概略數值，不代表任何真實火星任務設計。無外部相依、資料不離開瀏覽器。</p>
+</footer>
+
+<script>
+(function(){
+'use strict';
+var WIN_SOLS=1000, SUPPLY_INTERVAL=760, MARS_YEAR=668;
+var CREW_USE={oxygen:0.84,water:12,food:0.9}; // per crew per sol (water gross, before recycling)
+var RECYCLE_RATE=0.88, CROP_CYCLE=36, CROP_YIELD=65;
+var MODULES={
+ solar:{label:'☀️ 太陽能陣列',desc:'+28 kWh/sol（季節/沙塵調整）',cost:18,build:6},
+ battery:{label:'🔋 電池組',desc:'+120 kWh 儲電上限',cost:12,build:4},
+ moxie:{label:'🫧 MOXIE 製氧機',desc:'+3.2 kg 氧氣/sol，耗電 22',cost:22,build:10},
+ miner:{label:'⛏️ 冰礦開採機',desc:'+12 L 水/sol 與建材，耗電 15',cost:20,build:10},
+ greenhouse:{label:'🌱 溫室',desc:'36 sol 收穫 65 kg 食物＋氧氣',cost:26,build:14},
+ habitat:{label:'🏠 居住艙',desc:'+8 人容量，提升士氣上限',cost:40,build:20},
+ recycler:{label:'♻️ 水回收升級',desc:'回收率 +3%（上限 97%）',cost:16,build:8},
+ medbay:{label:'🏥 醫療艙',desc:'健康恢復、降低輻射傷害',cost:24,build:12}
+};
+function clamp(x,a,b){return Math.max(a,Math.min(b,x));}
+// deterministic RNG (mulberry32) with state stored on game object
+function nextRandom(st){
+  st.rngState=(st.rngState+0x6D2B79F5)>>>0;
+  var t=st.rngState;
+  t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);
+  return ((t^(t>>>14))>>>0)/4294967296;
+}
+function createGame(opts){
+  opts=opts||{};
+  var crew=opts.crew!=null?opts.crew:6;
+  return {
+    seed:opts.seed!=null?opts.seed:42, rngState:(opts.seed!=null?opts.seed:42)>>>0,
+    sol:0, crew:crew, health:88, morale:75, radiation:0,
+    power:300, oxygen:260, water:1800, food:420, materials:90, parts:6,
+    modules:{solar:6,battery:4,moxie:2,miner:2,greenhouse:3,habitat:1,recycler:1,medbay:0},
+    offline:{}, greenhouses:[0,12,24], queue:[],
+    settings:{moxie:1,miner:1,lights:1,ration:false,shelter:false},
+    dustStorm:0, dustSeverity:0, criticalDays:0, deaths:0, harvests:0,
+    nextSupply:SUPPLY_INTERVAL, suppliesReceived:0,
+    gameOver:false, won:false, endReason:'', history:[], log:[], lastReport:null
+  };
+}
+function caps(st){return {power:120*st.modules.battery+60,oxygen:250+250*st.modules.moxie,water:1500+1200*st.modules.miner,food:600+300*st.modules.greenhouse,materials:9999};}
+function online(st,k){return Math.max(0,(st.modules[k]||0)-(st.offline[k]||0));}
+function seasonFactor(sol){return 1+0.18*Math.sin((sol%MARS_YEAR)/MARS_YEAR*Math.PI*2);}
+function solarOutput(st){
+  var dust=st.dustStorm>0?(1-st.dustSeverity):1;
+  return online(st,'solar')*28*seasonFactor(st.sol)*dust;
+}
+function recycleRate(st){return clamp(RECYCLE_RATE+0.03*Math.max(0,st.modules.recycler-1),0,0.97);}
+function powerDemand(st,s){
+  s=s||st.settings;
+  return 18+st.crew*4 + online(st,'moxie')*22*s.moxie + online(st,'miner')*15*s.miner
+    + online(st,'greenhouse')*12*s.lights + 8 + st.modules.medbay*5;
+}
+function consumption(st,s){
+  s=s||st.settings;var ration=s.ration?0.7:1;
+  return {
+    oxygen:CREW_USE.oxygen*st.crew+0.5,
+    water:(CREW_USE.water*st.crew+25*online(st,'greenhouse')*s.lights)*ration,
+    food:CREW_USE.food*st.crew*ration
+  };
+}
+function queueBuild(st,type){
+  if(!MODULES[type])return false;
+  var m=MODULES[type];
+  if(st.materials<m.cost)return false;
+  st.materials-=m.cost;
+  st.queue.push({type:type,remaining:m.build});
+  return true;
+}
+function repair(st){
+  var keys=Object.keys(st.offline).filter(function(k){return st.offline[k]>0;});
+  if(!keys.length||st.parts<1)return false;
+  st.parts--;var k=keys[0];st.offline[k]--;if(st.offline[k]<=0)delete st.offline[k];
+  st.log.push('Sol '+st.sol+'：維修完成，'+MODULES[k].label+' 恢復運作（剩零件 '+st.parts+'）。');
+  return true;
+}
+function checkGameOver(st){
+  if(st.crew<=0){st.gameOver=true;st.won=false;st.endReason='太空人全數罹難，殖民地宣告失敗。';}
+  else if(st.criticalDays>=10){st.gameOver=true;st.won=false;st.endReason='關鍵資源斷供過久（資源破產），被迫撤離火星。';}
+  else if(st.sol>=WIN_SOLS){st.gameOver=true;st.won=true;st.endReason='撐過 '+WIN_SOLS+' sol，殖民地達成自給自足！';}
+  return st.gameOver;
+}
+function stepSol(st,settings){
+  if(st.gameOver)return st.lastReport;
+  if(settings)st.settings=Object.assign({},st.settings,settings);
+  var s=st.settings, events=[];
+  st.sol++;
+  // --- random events (seeded) ---
+  var overdrive=(s.moxie>1||s.miner>1||s.lights>1)?1.8:1;
+  if(st.dustStorm>0){st.dustStorm--;if(st.dustStorm===0){events.push('沙塵暴結束，天空放晴。');st.dustSeverity=0;}}
+  else if(nextRandom(st)<0.006){st.dustStorm=5+Math.floor(nextRandom(st)*16);st.dustSeverity=0.55+nextRandom(st)*0.3;
+    events.push('🌪️ 沙塵暴來襲！預計持續 '+st.dustStorm+' sol，太陽能大幅下降。');}
+  if(nextRandom(st)<0.008*overdrive){
+    var pool=['solar','moxie','miner','greenhouse','battery'].filter(function(k){return online(st,k)>0;});
+    if(pool.length){var k=pool[Math.floor(nextRandom(st)*pool.length)];
+      st.offline[k]=(st.offline[k]||0)+1;
+      events.push('⚠️ 設備故障：'+MODULES[k].label+' 停機，等待維修（耗零件）。');}
+  }
+  var flare=false;
+  if(nextRandom(st)<0.005){flare=true;
+    var dose=s.shelter?2:14;
+    st.radiation+=dose;st.health-=s.shelter?1:6;st.morale-=s.shelter?1:4;
+    events.push('☢️ 太陽閃焰！輻射暴露 +'+dose+(s.shelter?'（掩蔽模式保護了乘員）':'（未掩蔽，健康受損）')+'。');}
+  if(nextRandom(st)<0.003&&st.greenhouses.length){
+    var gi=Math.floor(nextRandom(st)*st.greenhouses.length);
+    st.greenhouses[gi]=Math.max(0,st.greenhouses[gi]-18);
+    events.push('🦠 作物病害：一座溫室的作物損失約半個週期。');}
+  if(nextRandom(st)<0.004){var bonus=150+Math.floor(nextRandom(st)*200);st.water+=bonus;st.materials+=8;
+    events.push('🧊 發現冰層富集帶：水 +'+bonus+' L、建材 +8。');}
+  st.radiation=Math.max(0,st.radiation-0.4-(st.modules.medbay?0.6:0));
+  // --- power ---
+  var gen=solarOutput(st), demand=powerDemand(st,s);
+  var available=gen+st.power;
+  var powerFactor=demand>0?clamp(available/demand,0,1):1;
+  var shelterMul=s.shelter?0.6:1;
+  var eff=powerFactor*shelterMul;
+  // --- production ---
+  var harvest=0;
+  st.greenhouses=st.greenhouses.map(function(age){
+    var next=age+eff*s.lights;
+    if(next>=CROP_CYCLE){harvest+=CROP_YIELD;st.harvests++;events.push('🌾 溫室收穫 +'+CROP_YIELD+' kg 食物。');return next-CROP_CYCLE;}
+    return next;
+  });
+  var cons=consumption(st,s);
+  var recycled=cons.water*recycleRate(st)*eff;
+  var prod={
+    oxygen:(online(st,'moxie')*3.2*s.moxie+online(st,'greenhouse')*0.5*s.lights)*eff,
+    water:online(st,'miner')*12*s.miner*eff+recycled,
+    food:harvest,
+    materials:online(st,'miner')*0.4*s.miner*eff
+  };
+  var before={power:st.power,oxygen:st.oxygen,water:st.water,food:st.food,materials:st.materials};
+  var c=caps(st);
+  st.power=clamp(st.power+gen-demand,0,c.power);
+  st.oxygen=clamp(st.oxygen+prod.oxygen-cons.oxygen,0,c.oxygen);
+  st.water=clamp(st.water+prod.water-cons.water,0,c.water);
+  st.food=clamp(st.food+prod.food-cons.food,0,c.food);
+  st.materials=clamp(st.materials+prod.materials,0,c.materials);
+  // --- build queue ---
+  if(st.queue.length&&st.crew>=2&&powerFactor>0.4){
+    var job=st.queue[0];job.remaining--;
+    if(job.remaining<=0){st.queue.shift();st.modules[job.type]++;
+      if(job.type==='greenhouse')st.greenhouses.push(0);
+      events.push('🏗️ 建造完成：'+MODULES[job.type].label+'（現有 '+st.modules[job.type]+'）。');}
+  }
+  // --- supply ship ---
+  if(st.sol>=st.nextSupply){
+    st.nextSupply+=SUPPLY_INTERVAL;st.suppliesReceived++;
+    st.food=clamp(st.food+800,0,caps(st).food+800);st.water+=1500;st.oxygen+=200;
+    st.materials+=150;st.parts+=10;
+    var capCrew=st.modules.habitat*8, newcomers=0;
+    if(st.crew+2<=capCrew){newcomers=2;st.crew+=2;}
+    events.push('🛰️ 地球補給船抵達！食物 +800 kg、水 +1500 L、氧氣 +200 kg、建材 +150、零件 +10'+(newcomers?'、新太空人 +2':'（居住艙已滿，無新乘員）')+'。');
+  }
+  // --- crew health / morale ---
+  var critical=(st.oxygen<=0||st.water<=0||st.food<=0||st.power<=0&&powerFactor<0.5);
+  if(st.oxygen<=0||st.water<=0||st.food<=0)st.criticalDays++;else st.criticalDays=0;
+  var healthDelta=0;
+  if(st.oxygen<=0)healthDelta-=10;
+  if(st.water<=0)healthDelta-=8;
+  if(st.food<=0)healthDelta-=6;
+  if(powerFactor<0.6)healthDelta-=3;
+  if(s.ration)healthDelta-=0.3;
+  if(st.radiation>25)healthDelta-=1.5;
+  if(healthDelta===0)healthDelta=0.8+(st.modules.medbay?0.8:0);
+  st.health=clamp(st.health+healthDelta,0,100);
+  var crowd=st.crew>st.modules.habitat*8?-0.6:0;
+  var moraleTarget=clamp(55+st.modules.greenhouse*3+st.modules.habitat*4-(s.ration?12:0)-(st.dustStorm>0?8:0),10,95);
+  st.morale=clamp(st.morale+(moraleTarget-st.morale)*0.04+crowd-(critical?2:0),0,100);
+  if(st.health<=5&&st.crew>0){
+    st.crew--;st.deaths++;st.health=45;st.morale=clamp(st.morale-25,0,100);
+    events.push('💀 一名太空人因健康崩潰罹難（剩 '+st.crew+' 人）。');
+  }
+  checkGameOver(st);
+  if(st.gameOver)events.push((st.won?'🏆 ':'☠️ ')+st.endReason);
+  var after={power:st.power,oxygen:st.oxygen,water:st.water,food:st.food,materials:st.materials};
+  var deltas={};Object.keys(before).forEach(function(k2){deltas[k2]=after[k2]-before[k2];});
+  var report={sol:st.sol,solar:gen,powerDemand:demand,powerFactor:powerFactor,efficiency:eff,
+    production:prod,consumption:cons,recycled:recycled,harvest:harvest,flare:flare,
+    deltas:deltas,before:before,after:after,events:events};
+  st.lastReport=report;
+  events.forEach(function(e){st.log.push('Sol '+st.sol+'：'+e);});
+  st.history.push({sol:st.sol,power:st.power,oxygen:st.oxygen,water:st.water,food:st.food,
+    health:st.health,morale:st.morale,crew:st.crew,solar:gen});
+  return report;
+}
+function advance(st,n,settings){var r=null;for(var i=0;i<n&&!st.gameOver;i++)r=stepSol(st,settings);return r;}
+function continuePlaying(st){st.gameOver=false;st.won=false;st.endReason='';return st;}
+
+/* ---------- UI ---------- */
+var game=createGame({seed:42}), chartMode='resources';
+function $(id){return document.getElementById(id);}
+function fmt(n){return Math.round(n).toLocaleString('en-US');}
+var CONTROLS=[
+ ['moxie','🫧 MOXIE 製氧強度'],['miner','⛏️ 冰礦開採強度'],['lights','💡 溫室燈光強度']];
+function buildControls(){
+  $('controls').innerHTML=CONTROLS.map(function(c){
+    return '<label for="ctl-'+c[0]+'">'+c[1]+'<output id="ctlOut-'+c[0]+'">100%</output></label>'+
+    '<input type="range" id="ctl-'+c[0]+'" min="0" max="150" step="25" value="100">';
+  }).join('');
+  CONTROLS.forEach(function(c){$('ctl-'+c[0]).addEventListener('input',function(){
+    $('ctlOut-'+c[0]).textContent=this.value+'%';syncSettings();render();});});
+  $('ration').addEventListener('change',function(){syncSettings();render();});
+  $('shelter').addEventListener('change',function(){syncSettings();render();});
+}
+function syncSettings(){
+  game.settings={moxie:+$('ctl-moxie').value/100,miner:+$('ctl-miner').value/100,
+    lights:+$('ctl-lights').value/100,ration:$('ration').checked,shelter:$('shelter').checked};
+}
+function buildModules(){
+  $('modules').innerHTML=Object.keys(MODULES).map(function(k){
+    var m=MODULES[k];
+    return '<div class="mod"><b>'+m.label+'</b> <span class="sub">×<span id="modCount-'+k+'"></span></span>'+
+    '<p>'+m.desc+'</p><p>成本 '+m.cost+' 建材 · 工期 '+m.build+' sol</p>'+
+    '<button data-build="'+k+'">建造</button></div>';
+  }).join('');
+  Array.prototype.forEach.call(document.querySelectorAll('[data-build]'),function(b){
+    b.addEventListener('click',function(){
+      var k=b.getAttribute('data-build');
+      if(queueBuild(game,k)){game.log.push('Sol '+game.sol+'：開始建造 '+MODULES[k].label+'。');}
+      else game.log.push('Sol '+game.sol+'：建材不足，無法建造 '+MODULES[k].label+'。');
+      render();
+    });
+  });
+}
+function meter(v,cap,color){return '<div class="meter"><div style="width:'+clamp(v/cap*100,0,100)+'%;background:'+color+'"></div></div>';}
+function render(){
+  var st=game,c=caps(st);
+  $('clock').textContent='— Sol '+st.sol+' / '+WIN_SOLS+' · 下一班補給船 Sol '+st.nextSupply+'（還差 '+(st.nextSupply-st.sol)+' sol）';
+  var stats=[
+    [st.crew+' 人','太空人'+(st.deaths?'（罹難 '+st.deaths+'）':'')],
+    [fmt(st.power)+' kWh','電池存量',meter(st.power,c.power,'#fbbf24')],
+    [fmt(st.oxygen)+' kg','氧氣',meter(st.oxygen,c.oxygen,'#38bdf8')],
+    [fmt(st.water)+' L','水',meter(st.water,c.water,'#60a5fa')],
+    [fmt(st.food)+' kg','食物',meter(st.food,c.food,'#4ade80')],
+    [fmt(st.materials),'建材'],[st.parts,'零件'],
+    [Math.round(st.health)+'%','健康',meter(st.health,100,'#f87171')],
+    [Math.round(st.morale)+'%','士氣',meter(st.morale,100,'#c084fc')]
+  ];
+  $('stats').innerHTML=stats.map(function(s){return '<div class="stat"><b>'+s[0]+'</b><span>'+s[1]+'</span>'+(s[2]||'')+'</div>';}).join('');
+  var off=Object.keys(st.offline).filter(function(k){return st.offline[k]>0;});
+  $('statusLine').innerHTML=
+    (st.dustStorm>0?'<span class="bad">🌪️ 沙塵暴中（剩 '+st.dustStorm+' sol，太陽能 ×'+(1-st.dustSeverity).toFixed(2)+'）</span> ':'<span class="good">☀️ 天氣晴朗</span> ')+
+    '· 季節因子 ×'+seasonFactor(st.sol).toFixed(2)+' · 輻射指數 '+st.radiation.toFixed(0)+
+    (off.length?' · <span class="bad">故障：'+off.map(function(k){return MODULES[k].label+'×'+st.offline[k];}).join('、')+'</span>':' · 設備正常')+
+    (st.criticalDays?' · <span class="bad">⚠️ 關鍵資源斷供第 '+st.criticalDays+' sol（10 sol 撤離）</span>':'');
+  // balance estimate
+  var s=st.settings,gen=solarOutput(st),dem=powerDemand(st,s),cons=consumption(st,s);
+  var eff=clamp((gen+st.power)/Math.max(1,dem),0,1)*(s.shelter?0.6:1);
+  var rows=[
+    ['電力 kWh',gen,dem],['氧氣 kg',(online(st,'moxie')*3.2*s.moxie+online(st,'greenhouse')*0.5*s.lights)*eff,cons.oxygen],
+    ['水 L',online(st,'miner')*12*s.miner*eff+cons.water*recycleRate(st)*eff,cons.water],
+    ['食物 kg（平均）',online(st,'greenhouse')*CROP_YIELD/CROP_CYCLE*s.lights*eff,cons.food],
+    ['建材',online(st,'miner')*0.4*s.miner*eff,0]];
+  $('balance').innerHTML='<table><tr><th>資源</th><th>產出/sol</th><th>消耗/sol</th><th>淨額</th></tr>'+
+    rows.map(function(r){var net=r[1]-r[2];
+      return '<tr><td>'+r[0]+'</td><td>'+r[1].toFixed(1)+'</td><td>'+r[2].toFixed(1)+'</td><td class="'+(net>=0?'good':'bad')+'">'+(net>=0?'+':'')+net.toFixed(1)+'</td></tr>';}).join('')+'</table>'+
+    '<p class="sub">溫室作物進度：'+st.greenhouses.map(function(a){return Math.floor(a/CROP_CYCLE*100)+'%';}).join('、')+'（100% 收穫 '+CROP_YIELD+' kg）</p>';
+  Object.keys(MODULES).forEach(function(k){var el=$('modCount-'+k);if(el)el.textContent=st.modules[k]+(st.offline[k]?'（'+st.offline[k]+' 故障）':'');});
+  $('queueNote').textContent=st.queue.length?'— 建造佇列：'+st.queue.map(function(q){return MODULES[q.type].label+'（剩 '+q.remaining+' sol）';}).join(' → '):'— 佇列空閒';
+  Array.prototype.forEach.call(document.querySelectorAll('[data-build]'),function(b){
+    b.disabled=st.gameOver||st.materials<MODULES[b.getAttribute('data-build')].cost;});
+  ['adv1','adv10','adv30'].forEach(function(id){$(id).disabled=st.gameOver;});
+  $('repairBtn').disabled=st.gameOver||!off.length||st.parts<1;
+  $('log').innerHTML=st.log.slice(-80).map(function(m){return '<li>'+m+'</li>';}).join('');
+  var logEl=$('log');logEl.scrollTop=logEl.scrollHeight;
+  if(st.gameOver){
+    $('endCard').hidden=false;
+    $('endTitle').textContent=st.won?'🏆 殖民成功！':'☠️ 殖民失敗';
+    $('endBody').innerHTML='<p>'+st.endReason+'</p><div class="stats">'+
+      '<div class="stat"><b>'+st.sol+'</b><span>存活 sol</span></div>'+
+      '<div class="stat"><b>'+st.crew+'</b><span>倖存太空人</span></div>'+
+      '<div class="stat"><b>'+st.harvests+'</b><span>溫室收穫次數</span></div>'+
+      '<div class="stat"><b>'+st.suppliesReceived+'</b><span>補給船班次</span></div>'+
+      '<div class="stat"><b>'+Object.keys(st.modules).reduce(function(a,k){return a+st.modules[k];},0)+'</b><span>模組總數</span></div></div>';
+  } else $('endCard').hidden=true;
+  drawChart();
+}
+function drawChart(){
+  var cv=$('chart');if(!cv)return;
+  var W=cv.width,H=cv.height,pad=46;
+  var defs={
+    resources:[['oxygen','#38bdf8','氧氣 kg'],['food','#4ade80','食物 kg']],
+    water:[['water','#60a5fa','水 L'],['power','#fbbf24','電力 kWh']],
+    crew:[['health','#f87171','健康 %'],['morale','#c084fc','士氣 %']]
+  }[chartMode];
+  $('chartNote').innerHTML=defs.map(function(d){return '<span style="color:'+d[1]+'">■</span> '+d[2];}).join('　')+
+    (game.history.length?'':'（推進 sol 後顯示走勢）');
+  var h=game.history;if(h.length<2||!cv.getContext)return;
+  var ctx;try{ctx=cv.getContext('2d');}catch(e){return;}
+  if(!ctx)return;
+  ctx.clearRect(0,0,W,H);ctx.fillStyle='#170d06';ctx.fillRect(0,0,W,H);
+  var max=0;defs.forEach(function(d){h.forEach(function(p){max=Math.max(max,p[d[0]]);});});
+  if(chartMode==='crew')max=Math.max(max,100);
+  max*=1.1;if(max<=0)max=1;
+  ctx.strokeStyle='#57351f';ctx.fillStyle='#c9a68a';ctx.font='13px system-ui';
+  for(var g=0;g<=4;g++){var y=pad+(H-2*pad)*g/4;
+    ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(W-12,y);ctx.stroke();
+    ctx.fillText(fmt(max*(1-g/4)),4,y+4);}
+  var maxSol=Math.max(WIN_SOLS,h[h.length-1].sol);
+  defs.forEach(function(d){
+    ctx.strokeStyle=d[1];ctx.lineWidth=2.5;ctx.beginPath();
+    h.forEach(function(p,i){var x=pad+(W-pad-12)*p.sol/maxSol,y=pad+(H-2*pad)*(1-p[d[0]]/max);
+      if(i===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);});
+    ctx.stroke();
+  });
+  ctx.lineWidth=1;ctx.fillStyle='#c9a68a';
+  ctx.fillText('Sol 0',pad,H-14);ctx.fillText('Sol '+maxSol,W-90,H-14);
+}
+function doAdvance(n){syncSettings();advance(game,n);render();}
+function reset(){
+  game=createGame({seed:+$('seed').value||0,crew:+$('crewStart').value});
+  syncSettings();
+  game.log.push('Sol 0：殖民地建立，'+game.crew+' 名太空人登陸。目標撐過 '+WIN_SOLS+' sol，補給船將於 Sol '+SUPPLY_INTERVAL+' 抵達。');
+  render();
+}
+buildControls();buildModules();
+$('adv1').addEventListener('click',function(){doAdvance(1);});
+$('adv10').addEventListener('click',function(){doAdvance(10);});
+$('adv30').addEventListener('click',function(){doAdvance(30);});
+$('repairBtn').addEventListener('click',function(){repair(game);render();});
+$('resetBtn').addEventListener('click',reset);
+$('continueBtn').addEventListener('click',function(){continuePlaying(game);render();});
+Array.prototype.forEach.call(document.querySelectorAll('#chartTabs button'),function(b){
+  b.addEventListener('click',function(){chartMode=b.getAttribute('data-chart');
+    Array.prototype.forEach.call(document.querySelectorAll('#chartTabs button'),function(x){x.classList.toggle('on',x===b);});
+    drawChart();});
+});
+reset();
+
+window.__app={WIN_SOLS:WIN_SOLS,SUPPLY_INTERVAL:SUPPLY_INTERVAL,MARS_YEAR:MARS_YEAR,CREW_USE:CREW_USE,
+ RECYCLE_RATE:RECYCLE_RATE,CROP_CYCLE:CROP_CYCLE,CROP_YIELD:CROP_YIELD,MODULES:MODULES,
+ createGame:createGame,stepSol:stepSol,advance:advance,queueBuild:queueBuild,repair:repair,
+ solarOutput:solarOutput,seasonFactor:seasonFactor,powerDemand:powerDemand,consumption:consumption,
+ caps:caps,online:online,recycleRate:recycleRate,checkGameOver:checkGameOver,nextRandom:nextRandom,
+ continuePlaying:continuePlaying,state:function(){return game;},reset:reset};
+})();
+</script>
+</body>
+</html>
